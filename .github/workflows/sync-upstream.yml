@@ -8,7 +8,6 @@ on:
 permissions:
     contents: write
     actions: write
-    administration: write
 
 concurrency:
     group: sync-upstream-master
