@@ -1,0 +1,59 @@
+name: Sync upstream (rebase)
+
+on:
+    schedule:
+        - cron: '41 18 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: sync-upstream-master
+    cancel-in-progress: false
+
+jobs:
+    rebase-master:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            # A PAT with contents:write (stored as SYNC_TOKEN) is recommended:
+            # - pushes with github.token do not trigger CI workflows (route tests)
+            # - github.token cannot update files under .github/workflows, which the
+            #   rebase may bring in from upstream
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+            - name: Configure git
+              run: |
+                  git config user.name 'github-actions[bot]'
+                  git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+            - name: Fetch upstream
+              run: |
+                  git remote add upstream https://github.com/DIYgod/RSSHub.git
+                  git fetch upstream master
+
+            - name: Rebase onto upstream/master
+              id: rebase
+              run: |
+                  behind=$(git rev-list --count HEAD..upstream/master)
+                  echo "master is $behind commit(s) behind upstream/master"
+                  if [ "$behind" -eq 0 ]; then
+                      echo 'up-to-date=true' >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  git rebase upstream/master
+
+            - name: Push with lease
+              if: steps.rebase.outputs.up-to-date != 'true'
+              run: git push --force-with-lease origin master
+
+            - name: Abort and report on failure
+              if: failure()
+              run: |
+                  git rebase --abort 2>/dev/null || true
+                  echo '::error::Rebase onto upstream/master failed (most likely conflicts). Resolve locally: git fetch upstream && git rebase upstream/master, then git push --force-with-lease origin master.'
+                  exit 1
