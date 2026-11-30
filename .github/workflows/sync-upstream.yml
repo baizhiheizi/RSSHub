@@ -48,8 +48,25 @@ jobs:
                   git rebase upstream/master
 
             - name: Push with lease
+              id: push
               if: steps.rebase.outputs.up-to-date != 'true'
               run: git push --force-with-lease origin master
+
+            # Newly synced workflows from upstream become active on push. Disable
+            # everything except this workflow so only personal workflows run on the fork.
+            # Needs Actions: write; if github.token lacks it, provide SYNC_TOKEN (fine-grained PAT).
+            - name: Disable workflows inherited from upstream
+              if: steps.push.outcome == 'success'
+              continue-on-error: true
+              env:
+                  GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+                  REPO: ${{ github.repository }}
+              run: |
+                  gh api --paginate "repos/${REPO}/actions/workflows?per_page=100" \
+                      -q '.workflows[] | select(.state == "active" and .path != ".github/workflows/sync-upstream.yml") | .id' \
+                  | while read -r id; do
+                      gh api -X PUT "repos/${REPO}/actions/workflows/${id}/disable" && echo "disabled workflow $id"
+                  done
 
             - name: Abort and report on failure
               if: failure()
