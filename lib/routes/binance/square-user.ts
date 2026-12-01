@@ -5,7 +5,7 @@ import type { Route } from '@/types';
 import { ViewType } from '@/types';
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 import type { SquareFilterType, SquarePost, SquarePostsResponse, SquareQuoteContent, SquareTranslatedData, SquareUserProfile, SquareUserProfileResponse } from './types';
 
@@ -140,7 +140,7 @@ const fetchUserProfile = (username: string, language: string) =>
 const fetchUserPosts = async (squareUid: string, username: string, filterType: SquareFilterType, language: string) => {
     const postsUrl = new URL(`${BASE_URL}/bapi/composite/v2/friendly/pgc/content/queryUserProfilePageContentsWithFilter`);
     postsUrl.searchParams.set('targetSquareUid', squareUid);
-    postsUrl.searchParams.set('timeOffset', String(Date.now()));
+    postsUrl.searchParams.set('timeOffset', String(Temporal.Now.instant().epochMilliseconds));
     postsUrl.searchParams.set('filterType', filterType);
 
     const response = await ofetch<SquarePostsResponse>(postsUrl.href, {
