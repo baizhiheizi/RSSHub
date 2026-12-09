@@ -1,10 +1,20 @@
 name: 'Docker Release (Fork)'
 
 # Personal image build for this fork only: publishes to ghcr.io/baizhiheizi/rsshub.
-# Manual trigger only, never runs on the upstream repository.
+# Runs on demand and on pushes to master that change the image, never on the upstream repository.
 
 on:
     workflow_dispatch: {}
+    push:
+        branches:
+            - master
+        paths:
+            - '.github/workflows/docker-release-fork.yml'
+            - 'lib/**'
+            - '!lib/**/*.test.ts'
+            - 'Dockerfile'
+            - 'package.json'
+            - 'pnpm-lock.yaml'
 
 permissions:
     contents: read
@@ -40,9 +50,9 @@ jobs:
               with:
                   images: ghcr.io/baizhiheizi/rsshub
                   tags: |
-                      type=raw,value=latest,enable=true
-                      type=raw,value={{date 'YYYY-MM-DD'}},enable=true
-                      type=sha,format=long,prefix=,enable=true
+                      type=raw,value=chromium-bundled,enable=true
+                      type=raw,value=chromium-bundled-{{date 'YYYY-MM-DD'}},enable=true
+                      type=sha,format=long,prefix=sha-,enable=true
                   flavor: latest=false
 
             - name: Build and push Docker image
@@ -50,6 +60,9 @@ jobs:
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
                   context: .
+                  # The deployed image needs Playwright, bundle Chromium like the upstream chromium-bundled image
+                  build-args: |
+                      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
                   platforms: linux/amd64
