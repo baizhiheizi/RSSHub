@@ -1,3 +1,4 @@
+import type { CheerioAPI } from 'cheerio';
 import { load } from 'cheerio';
 import { raw } from 'hono/html';
 import { renderToString } from 'hono/jsx/dom/server';
@@ -9,7 +10,7 @@ import ofetch from '@/utils/ofetch';
 import { parseDate } from '@/utils/time';
 
 import { renderContentJson } from './render-content-json';
-import type { CreatorData, PostData } from './types';
+import type { CreatorData, IncludedAttributes, PostData } from './types';
 
 const renderDescription = ({ attributes, relationships, included, videoPreview }) => {
     const postType = attributes.post_type;
@@ -84,6 +85,62 @@ const renderDescription = ({ attributes, relationships, included, videoPreview }
     );
 };
 
+const baseUrl = 'https://www.patreon.com';
+// A creator's custom domain bounces its visitors to a Cloudflare-challenged patreon.com endpoint to sync the login
+// session, unless it sees this cookie
+const domainSyncedCookie = 'patreon_domain_synced=1';
+
+const getCreatorIdFromOgImage = ($: CheerioAPI) => /card-teaser-image\/creator\/(\d+)/.exec(decodeURIComponent($('meta[property="og:image"]').attr('content') || ''))?.[1];
+
+const getCampaign = async (creatorId: string): Promise<CreatorData> => {
+    const campaign = await ofetch<{ data: { attributes: IncludedAttributes } }>(`${baseUrl}/api/campaigns/${creatorId}`);
+    return {
+        id: creatorId,
+        attributes: campaign.data.attributes,
+    };
+};
+
+const getCreatorData = async (creator: string): Promise<CreatorData> => {
+    const link = `${baseUrl}/${creator}`;
+    const response = await ofetch.raw<string>(link, { redirect: 'manual' });
+    const location = response.headers.get('location');
+    const redirectUrl = response.ok || !location ? undefined : new URL(location, link);
+
+    if (redirectUrl && redirectUrl.origin !== baseUrl) {
+        // Creators with a custom domain are redirected away from patreon.com
+        const customDomain = await ofetch.raw<string>(redirectUrl.href, { headers: { cookie: domainSyncedCookie }, redirect: 'manual' });
+        if (!customDomain.ok) {
+            throw new Error(`Creator page at ${redirectUrl.href} responded with ${customDomain.status} instead of the page content`);
+        }
+        const creatorId = getCreatorIdFromOgImage(load(customDomain._data ?? ''));
+        if (creatorId) {
+            return getCampaign(creatorId);
+        }
+        throw new Error('Unable to extract creator ID');
+    }
+
+    // Redirects inside patreon.com, e.g. to the /cw/ page layout, are safe to follow
+    const html = redirectUrl ? await ofetch<string>(redirectUrl.href) : (response._data ?? '');
+    const $ = load(html);
+
+    const ogUrl = $('meta[property="og:url"]').attr('content');
+    if (ogUrl?.startsWith(`${baseUrl}/cw/`)) {
+        const creatorId = getCreatorIdFromOgImage($);
+        if (creatorId) {
+            return getCampaign(creatorId);
+        }
+        throw new Error('Unable to extract creator ID');
+    }
+
+    const nextData = JSON.parse($('#__NEXT_DATA__').text());
+    const bootstrapEnvelope = nextData.props.pageProps.bootstrapEnvelope;
+
+    return {
+        id: bootstrapEnvelope.pageBootstrap.campaign.data.id,
+        attributes: bootstrapEnvelope.pageBootstrap.campaign.data.attributes,
+    };
+};
+
 export const route: Route = {
     path: '/:creator',
     categories: ['new-media'],
@@ -112,36 +169,9 @@ export const route: Route = {
 async function handler(ctx) {
     const { creator } = ctx.req.param();
 
-    const baseUrl = 'https://www.patreon.com';
     const link = `${baseUrl}/${creator}`;
 
-    const creatorData = await cache.tryGet<CreatorData>(`patreon:creator:${creator}`, async () => {
-        const response = await ofetch(link);
-
-        const $ = load(response);
-
-        const ogUrl = $('meta[property="og:url"]').attr('content');
-        if (ogUrl?.startsWith(`${baseUrl}/cw/`)) {
-            const ogImage = $('meta[property="og:image"]').attr('content');
-            const creatorId = /card-teaser-image\/creator\/(\d+)/.exec(decodeURIComponent(ogImage || ''))?.[1];
-            if (creatorId) {
-                const creator = await ofetch(`${baseUrl}/api/campaigns/${creatorId}`);
-                return {
-                    id: creatorId,
-                    attributes: creator.data.attributes,
-                };
-            }
-            throw new Error('Unable to extract creator ID');
-        }
-
-        const nextData = JSON.parse($('#__NEXT_DATA__').text());
-        const bootstrapEnvelope = nextData.props.pageProps.bootstrapEnvelope;
-
-        return {
-            id: bootstrapEnvelope.pageBootstrap.campaign.data.id,
-            attributes: bootstrapEnvelope.pageBootstrap.campaign.data.attributes,
-        };
-    });
+    const creatorData = await cache.tryGet<CreatorData>(`patreon:creator:${creator}`, () => getCreatorData(creator));
 
     if (!creatorData.id) {
         throw new Error('Creator not found');
