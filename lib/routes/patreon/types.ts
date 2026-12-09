@@ -240,7 +240,7 @@ interface IncludedItem {
     relationships?: IncludedRelationships;
 }
 
-interface IncludedAttributes {
+export interface IncludedAttributes {
     // Depending on the `type`, attributes vary
     // For example, if `type` is 'user', attributes include:
     full_name?: string;
