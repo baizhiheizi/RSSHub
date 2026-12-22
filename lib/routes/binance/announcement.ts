@@ -78,7 +78,7 @@ const handler: Route['handler'] = async (ctx) => {
     const listUrl = new URL(`${baseUrl}/bapi/apex/v1/public/apex/cms/article/list/query`);
     listUrl.searchParams.set('type', '1');
     listUrl.searchParams.set('pageNo', '1');
-    listUrl.searchParams.set('pageSize', String(limit));
+    listUrl.searchParams.set('pageSize', String(Math.min(limit, 20)));
     if (catalogId) {
         listUrl.searchParams.set('catalogId', String(catalogId));
     }
