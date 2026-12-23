@@ -1,5 +1,6 @@
 import InvalidParameterError from '@/errors/types/invalid-parameter';
 import type { Route } from '@/types';
+import { getRouteLimit } from '@/utils/route-limit';
 
 import { getDataByChannelId as getDataByChannelIdGoogle } from './api/google';
 import { getDataByChannelId as getDataByChannelIdYoutubei } from './api/youtubei';
@@ -28,6 +29,7 @@ export const route: Route = {
 | ------------ | ---------------------------------------------------------------------------------- | ------- |
 | embed        | Whether to embed the video, fill in any value to disable embedding                 | embed   |
 | filterShorts | Whether to filter out shorts from the feed, fill in any falsy value to show shorts | true    |
+| subtitles    | Whether to attach SRT subtitles in JSON Feed output, set to \`true\` to enable       | false   |
 
 :::
 
@@ -69,11 +71,13 @@ async function handler(ctx) {
     }
 
     const isJsonFeed = ctx.req.query('format') === 'json';
+    const includeSubtitles = params.get('subtitles') === 'true';
+    const limit = getRouteLimit(ctx);
 
     const data = await callApi({
         googleApi: getDataByChannelIdGoogle,
         youtubeiApi: getDataByChannelIdYoutubei,
-        params: { channelId: id, embed, filterShorts, isJsonFeed },
+        params: { channelId: id, embed, filterShorts, isJsonFeed, includeSubtitles, limit },
     });
 
     return data;

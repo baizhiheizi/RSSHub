@@ -9,7 +9,21 @@ import { parseDate } from '@/utils/time';
 import { formatDescription, getChannelWithId, getChannelWithUsername, getPlaylist, getPlaylistItems, getPlaylistWithShortsFilter, getThumbnail, getVideos, getVideoUrl, renderYoutube } from '../utils';
 import { getSrtAttachmentBatch } from './subtitles';
 
-export const getDataByUsername = async ({ username, embed, filterShorts, isJsonFeed }: { username: string; embed: boolean; filterShorts: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByUsername = async ({
+    username,
+    embed,
+    filterShorts,
+    isJsonFeed = false,
+    includeSubtitles = false,
+    limit,
+}: {
+    username: string;
+    embed: boolean;
+    filterShorts: boolean;
+    isJsonFeed?: boolean;
+    includeSubtitles?: boolean;
+    limit?: number;
+}): Promise<Data> => {
     let userHandleData;
     if (username.startsWith('@')) {
         userHandleData = await cache.tryGet(`youtube:handle:${username}`, async () => {
@@ -61,45 +75,59 @@ export const getDataByUsername = async ({ username, embed, filterShorts, isJsonF
     if (!playlistItems) {
         throw new NotFoundError("This channel doesn't have any content.");
     }
-    const videoIds = playlistItems.data.items.map((item) => item.snippet.resourceId.videoId);
-    const videoDetails = await getVideos(videoIds.join(','), 'contentDetails', cache);
-    const subtitlesMap = isJsonFeed ? await getSrtAttachmentBatch(videoIds) : {};
+    const rawItems = (playlistItems.data.items ?? []).filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video');
+    const items = limit ? rawItems.slice(0, limit) : rawItems;
+    const videoIds = items.map((item) => item.snippet.resourceId.videoId);
+    const videoDetails = videoIds.length ? await getVideos(videoIds.join(','), 'contentDetails', cache) : undefined;
+    const subtitlesMap = isJsonFeed && includeSubtitles && videoIds.length ? await getSrtAttachmentBatch(videoIds) : {};
 
     return {
         title: `${userHandleData?.channelName || username} - YouTube`,
         link: username.startsWith('@') ? `https://www.youtube.com/${username}` : `https://www.youtube.com/user/${username}`,
         description: userHandleData?.description || `YouTube user ${username}`,
         image: userHandleData?.image,
-        item: playlistItems.data.items
-            .filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video')
-            .map((item) => {
-                const snippet = item.snippet;
-                const videoId = snippet.resourceId.videoId;
-                const img = getThumbnail(snippet.thumbnails);
-                const detail = videoDetails?.data.items.find((d) => d.id === videoId);
-                const srtAttachments = subtitlesMap ? subtitlesMap[videoId] || [] : [];
+        item: items.map((item) => {
+            const snippet = item.snippet;
+            const videoId = snippet.resourceId.videoId;
+            const img = getThumbnail(snippet.thumbnails);
+            const detail = videoDetails?.data.items.find((d) => d.id === videoId);
+            const srtAttachments = subtitlesMap ? subtitlesMap[videoId] || [] : [];
 
-                return {
-                    title: snippet.title,
-                    description: renderYoutube(embed, videoId, img, formatDescription(snippet.description)),
-                    pubDate: parseDate(snippet.publishedAt),
-                    link: `https://www.youtube.com/watch?v=${videoId}`,
-                    author: snippet.videoOwnerChannelTitle,
-                    image: img.url,
-                    attachments: [
-                        {
-                            url: getVideoUrl(videoId),
-                            mime_type: 'text/html',
-                            duration_in_seconds: detail?.contentDetails.duration ? Temporal.Duration.from(detail.contentDetails.duration).total('seconds') : undefined,
-                        },
-                        ...srtAttachments,
-                    ],
-                };
-            }),
+            return {
+                title: snippet.title,
+                description: renderYoutube(embed, videoId, img, formatDescription(snippet.description)),
+                pubDate: parseDate(snippet.publishedAt),
+                link: `https://www.youtube.com/watch?v=${videoId}`,
+                author: snippet.videoOwnerChannelTitle,
+                image: img.url,
+                attachments: [
+                    {
+                        url: getVideoUrl(videoId),
+                        mime_type: 'text/html',
+                        duration_in_seconds: detail?.contentDetails.duration ? Temporal.Duration.from(detail.contentDetails.duration).total('seconds') : undefined,
+                    },
+                    ...srtAttachments,
+                ],
+            };
+        }),
     };
 };
 
-export const getDataByChannelId = async ({ channelId, embed, filterShorts, isJsonFeed }: { channelId: string; embed: boolean; filterShorts: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByChannelId = async ({
+    channelId,
+    embed,
+    filterShorts,
+    isJsonFeed = false,
+    includeSubtitles = false,
+    limit,
+}: {
+    channelId: string;
+    embed: boolean;
+    filterShorts: boolean;
+    isJsonFeed?: boolean;
+    includeSubtitles?: boolean;
+    limit?: number;
+}): Promise<Data> => {
     // Get original uploads playlist ID if needed
     const originalPlaylistId = filterShorts ? null : (await getChannelWithId(channelId, 'contentDetails', cache)).data.items[0].contentDetails.relatedPlaylists.uploads;
 
@@ -107,56 +135,69 @@ export const getDataByChannelId = async ({ channelId, embed, filterShorts, isJso
     const playlistId = filterShorts ? getPlaylistWithShortsFilter(channelId) : originalPlaylistId;
 
     const data = (await getPlaylistItems(playlistId, 'snippet', cache)).data.items;
-    const videoIds = data.map((item) => item.snippet.resourceId.videoId);
-    const videoDetails = await getVideos(videoIds.join(','), 'contentDetails', cache);
-    const subtitlesMap = isJsonFeed ? await getSrtAttachmentBatch(videoIds) : {};
+    const rawItems = data.filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video');
+    const items = limit ? rawItems.slice(0, limit) : rawItems;
+    const videoIds = items.map((item) => item.snippet.resourceId.videoId);
+    const videoDetails = videoIds.length ? await getVideos(videoIds.join(','), 'contentDetails', cache) : undefined;
+    const subtitlesMap = isJsonFeed && includeSubtitles && videoIds.length ? await getSrtAttachmentBatch(videoIds) : {};
 
     return {
         title: `${data[0].snippet.channelTitle} - YouTube`,
         link: `https://www.youtube.com/channel/${channelId}`,
         description: `YouTube channel ${data[0].snippet.channelTitle}`,
-        item: data
-            .filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video')
-            .map((item) => {
-                const snippet = item.snippet;
-                const videoId = snippet.resourceId.videoId;
-                const img = getThumbnail(snippet.thumbnails);
-                const detail = videoDetails?.data.items.find((d) => d.id === videoId);
-                const srtAttachments = subtitlesMap ? subtitlesMap[videoId] || [] : [];
+        item: items.map((item) => {
+            const snippet = item.snippet;
+            const videoId = snippet.resourceId.videoId;
+            const img = getThumbnail(snippet.thumbnails);
+            const detail = videoDetails?.data.items.find((d) => d.id === videoId);
+            const srtAttachments = subtitlesMap ? subtitlesMap[videoId] || [] : [];
 
-                return {
-                    title: snippet.title,
-                    description: renderYoutube(embed, videoId, img, formatDescription(snippet.description)),
-                    pubDate: parseDate(snippet.publishedAt),
-                    link: `https://www.youtube.com/watch?v=${videoId}`,
-                    author: snippet.videoOwnerChannelTitle,
-                    image: img.url,
-                    attachments: [
-                        {
-                            url: getVideoUrl(videoId),
-                            mime_type: 'text/html',
-                            duration_in_seconds: detail?.contentDetails.duration ? Temporal.Duration.from(detail.contentDetails.duration).total('seconds') : undefined,
-                        },
-                        ...srtAttachments,
-                    ],
-                };
-            }),
+            return {
+                title: snippet.title,
+                description: renderYoutube(embed, videoId, img, formatDescription(snippet.description)),
+                pubDate: parseDate(snippet.publishedAt),
+                link: `https://www.youtube.com/watch?v=${videoId}`,
+                author: snippet.videoOwnerChannelTitle,
+                image: img.url,
+                attachments: [
+                    {
+                        url: getVideoUrl(videoId),
+                        mime_type: 'text/html',
+                        duration_in_seconds: detail?.contentDetails.duration ? Temporal.Duration.from(detail.contentDetails.duration).total('seconds') : undefined,
+                    },
+                    ...srtAttachments,
+                ],
+            };
+        }),
     };
 };
 
-export const getDataByPlaylistId = async ({ playlistId, embed, isJsonFeed }: { playlistId: string; embed: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByPlaylistId = async ({
+    playlistId,
+    embed,
+    isJsonFeed = false,
+    includeSubtitles = false,
+    limit,
+}: {
+    playlistId: string;
+    embed: boolean;
+    isJsonFeed?: boolean;
+    includeSubtitles?: boolean;
+    limit?: number;
+}): Promise<Data> => {
     const playlistTitle = (await getPlaylist(playlistId, 'snippet', cache)).data.items[0].snippet.title;
 
-    const data = (await getPlaylistItems(playlistId, 'snippet', cache)).data.items.filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video');
-    const videoIds = data.map((item) => item.snippet.resourceId.videoId);
-    const videoDetails = await getVideos(videoIds.join(','), 'contentDetails', cache);
-    const subtitlesMap = isJsonFeed ? await getSrtAttachmentBatch(videoIds) : {};
+    const rawItems = (await getPlaylistItems(playlistId, 'snippet', cache)).data.items.filter((d) => d.snippet.title !== 'Private video' && d.snippet.title !== 'Deleted video');
+    const items = limit ? rawItems.slice(0, limit) : rawItems;
+    const videoIds = items.map((item) => item.snippet.resourceId.videoId);
+    const videoDetails = videoIds.length ? await getVideos(videoIds.join(','), 'contentDetails', cache) : undefined;
+    const subtitlesMap = isJsonFeed && includeSubtitles && videoIds.length ? await getSrtAttachmentBatch(videoIds) : {};
 
     return {
-        title: `${playlistTitle} by ${data[0].snippet.channelTitle} - YouTube`,
+        title: `${playlistTitle} by ${rawItems[0].snippet.channelTitle} - YouTube`,
         link: `https://www.youtube.com/playlist?list=${playlistId}`,
-        description: `${playlistTitle} by ${data[0].snippet.channelTitle}`,
-        item: data.map((item) => {
+        description: `${playlistTitle} by ${rawItems[0].snippet.channelTitle}`,
+        item: items.map((item) => {
             const snippet = item.snippet;
             const videoId = snippet.resourceId.videoId;
             const img = getThumbnail(snippet.thumbnails);
