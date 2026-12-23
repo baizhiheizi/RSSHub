@@ -1,5 +1,6 @@
 import type { Route } from '@/types';
 import { ViewType } from '@/types';
+import { getRouteLimit } from '@/utils/route-limit';
 
 import { getDataByUsername as getDataByUsernameGoogle } from './api/google';
 import { getDataByUsername as getDataByUsernameYoutubei } from './api/youtubei';
@@ -20,6 +21,7 @@ export const route: Route = {
 | ------------ | ---------------------------------------------------------------------------------- | ------- |
 | embed        | Whether to embed the video, fill in any value to disable embedding                 | embed   |
 | filterShorts | Whether to filter out shorts from the feed, fill in any falsy value to show shorts | true    |
+| subtitles    | Whether to attach SRT subtitles in JSON Feed output, set to \`true\` to enable       | false   |
 
 :::`,
     features: {
@@ -62,11 +64,13 @@ async function handler(ctx) {
     const filterShorts = [null, '', 'true'].includes(filterShortsStr);
 
     const isJsonFeed = ctx.req.query('format') === 'json';
+    const includeSubtitles = params.get('subtitles') === 'true';
+    const limit = getRouteLimit(ctx);
 
     const data = await callApi({
         googleApi: getDataByUsernameGoogle,
         youtubeiApi: getDataByUsernameYoutubei,
-        params: { username, embed, filterShorts, isJsonFeed },
+        params: { username, embed, filterShorts, isJsonFeed, includeSubtitles, limit },
     });
 
     return data;

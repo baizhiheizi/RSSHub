@@ -1,5 +1,6 @@
 import type { Route } from '@/types';
 import { ViewType } from '@/types';
+import { getRouteLimit } from '@/utils/route-limit';
 
 import { getDataByPlaylistId as getDataByPlaylistIdGoogle } from './api/google';
 import { getDataByPlaylistId as getDataByPlaylistIdYoutubei } from './api/youtubei';
@@ -34,11 +35,12 @@ async function handler(ctx) {
     const id = ctx.req.param('id');
     const embed = !ctx.req.param('embed');
     const isJsonFeed = ctx.req.query('format') === 'json';
+    const limit = getRouteLimit(ctx);
 
     const data = await callApi({
         googleApi: getDataByPlaylistIdGoogle,
         youtubeiApi: getDataByPlaylistIdYoutubei,
-        params: { playlistId: id, embed, isJsonFeed },
+        params: { playlistId: id, embed, isJsonFeed, includeSubtitles: false, limit },
     });
 
     return data;

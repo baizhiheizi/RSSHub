@@ -91,16 +91,45 @@ export const getChannelIdByUsername = (username: string) =>
         const navigationEndpoint = await innertube.resolveURL(`https://www.youtube.com/${username}`);
         return navigationEndpoint.payload.browseId;
     });
-export const getDataByUsername = async ({ username, embed, filterShorts, isJsonFeed }: { username: string; embed: boolean; filterShorts: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByUsername = async ({
+    username,
+    embed,
+    filterShorts,
+    isJsonFeed = false,
+    includeSubtitles = false,
+    limit,
+}: {
+    username: string;
+    embed: boolean;
+    filterShorts: boolean;
+    isJsonFeed?: boolean;
+    includeSubtitles?: boolean;
+    limit?: number;
+}): Promise<Data> => {
     const channelId = await getChannelIdByUsername(username);
-    return getDataByChannelId({ channelId, embed, filterShorts, isJsonFeed });
+    return getDataByChannelId({ channelId, embed, filterShorts, isJsonFeed, includeSubtitles, limit });
 };
-export const getDataByChannelId = async ({ channelId, embed, filterShorts, isJsonFeed }: { channelId: string; embed: boolean; filterShorts: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByChannelId = async ({
+    channelId,
+    embed,
+    filterShorts,
+    isJsonFeed = false,
+    includeSubtitles = false,
+    limit,
+}: {
+    channelId: string;
+    embed: boolean;
+    filterShorts: boolean;
+    isJsonFeed?: boolean;
+    includeSubtitles?: boolean;
+    limit?: number;
+}): Promise<Data> => {
     const innertube = await getInnertube();
     const channel = await innertube.getChannel(channelId);
     const videos = filterShorts ? await channel.getVideos() : await innertube.getPlaylist(`UU${channelId.slice(2)}`);
-    const lockupVideos = videos.videos.filter((video) => isVideoLockup(video));
-    const videoSubtitles = isJsonFeed ? await getSrtAttachmentBatch(lockupVideos.map((video) => video.content_id)) : {};
+    const allLockupVideos = videos.videos.filter((video) => isVideoLockup(video));
+    const lockupVideos = limit ? allLockupVideos.slice(0, limit) : allLockupVideos;
+    const videoSubtitles = isJsonFeed && includeSubtitles && lockupVideos.length ? await getSrtAttachmentBatch(lockupVideos.map((video) => video.content_id)) : {};
     return {
         title: `${channel.metadata.title || channelId} - YouTube`,
         link: `https://www.youtube.com/channel/${channelId}`,
@@ -136,16 +165,18 @@ export const getStreamsByChannelId = async ({ channelId, embed }: { channelId: s
         }),
     };
 };
-export const getDataByPlaylistId = async ({ playlistId, embed }: { playlistId: string; embed: boolean; isJsonFeed: boolean }): Promise<Data> => {
+export const getDataByPlaylistId = async ({ playlistId, embed, limit }: { playlistId: string; embed: boolean; isJsonFeed?: boolean; includeSubtitles?: boolean; limit?: number }): Promise<Data> => {
     const innertube = await getInnertube();
     const playlist = await innertube.getPlaylist(playlistId);
     const videos = playlist.videos;
+    const lockupVideos = videos.filter((video) => isVideoLockup(video));
+    const limitedVideos = limit ? lockupVideos.slice(0, limit) : lockupVideos;
     return {
         title: `${playlist.info.title || playlistId} by ${playlist.info.author.name} - YouTube`,
         link: `https://www.youtube.com/playlist?list=${playlistId}`,
         image: playlist.info.thumbnails?.[0].url,
         description: playlist.info.description || `${playlist.info.title} by ${playlist.info.author.name}`,
-        item: videos.filter((video) => isVideoLockup(video)).map((video) => lockupViewToItem(video, embed)),
+        item: limitedVideos.map((video) => lockupViewToItem(video, embed)),
     };
 };
 export const getShowsByChannelId = async (channelId: string): Promise<Data> => {
